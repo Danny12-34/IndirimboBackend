@@ -33,7 +33,7 @@ app.use(
     res.set("Cache-Control", "private, no-store");
     next();
   },
-  express.json({ limit: "8kb" }),
+  express.json({ limit: "256kb" }),
 );
 if (demo) demoAuth(app);
 else {
@@ -301,6 +301,46 @@ async function remove(req, names) {
   if (demo) names.forEach((n) => req.choir.files.delete(n));
   else check(await req.bucket.remove(names.map(req.object)));
 }
+// Production clients upload to private Storage using their own session.
+// The same UUID binds each attachment to one song, even on retries.
+app.post("/api/songs/publish", async (req, res) => {
+  if (demo || !req.is("application/json")) return res.sendStatus(415);
+  const { id, document, audio } = req.body;
+  const [title, artist, lyrics] = ["title", "artist", "lyrics"].map((key) =>
+    typeof req.body[key] === "string" ? req.body[key].trim() : "",
+  );
+  if (typeof id !== "string" ||
+      !/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(id) ||
+      !title || (!lyrics && !document && !audio))
+    return res.status(422).send("Enter a title and add lyrics or a file.");
+
+  const row = { id, choir_id: req.choir.id, title, artist, lyrics };
+  for (const [field, name] of Object.entries({ document, audio })) {
+    if (name == null) continue;
+    const ext = typeof name === "string" && name.slice(id.length + 1);
+    if (!Object.hasOwn(types, ext) || name !== id + "." + ext ||
+        types[ext].startsWith("audio/") !== (field === "audio"))
+      return res.status(422).send("Unsupported attachment.");
+    const info = check(await req.bucket.info(req.object(name)));
+    const size = info.size ?? info.metadata?.size;
+    const mime = info.contentType ?? info.metadata?.mimetype;
+    if (!Number.isInteger(size) || size <= 0 || size > 25 * 1024 ** 2 ||
+        mime !== types[ext])
+      return res.status(422).send("Check file type and the 25 MB file limit.");
+    row[field] = name;
+  }
+  if (document) {
+    const original = check(await req.bucket.download(req.object(document)));
+    try {
+      await savePreview(req, document, Buffer.from(await original.arrayBuffer()));
+    } catch {
+      return res.status(422).send("Could not preview document. Use a readable Word file or an unlocked PDF with a preview under 25 MB.");
+    }
+  }
+  check(await req.db.from("songs").insert(row));
+  res.json({ id });
+});
+
 app.post(
   "/api/songs",
   multer({ limits: { fileSize: 25 * 1024 ** 2, fields: 3, files: 2 } }).fields(
