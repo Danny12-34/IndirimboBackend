@@ -1,0 +1,1 @@
+-- Retired. Run schema.sql once for choir-scoped file and song access.
