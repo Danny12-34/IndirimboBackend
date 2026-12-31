@@ -97,6 +97,7 @@ export function demoAuth(app) {
       sessions.delete(token);
       return res.sendStatus(204);
     }
+    req.userId = user.id;
     req.member = user.global
       ? { role: "admin" }
       : {
@@ -108,7 +109,7 @@ export function demoAuth(app) {
         };
     if (req.member.role === "choir_admin") {
       req.accounts = [...users.values()].filter(
-        (u) => u.choir === user.choir && u.role === "singer",
+        (u) => u.choir?.id === user.choir.id && u.role === "singer",
       );
     }
     if (user.global) {

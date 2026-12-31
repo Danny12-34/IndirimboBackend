@@ -219,6 +219,16 @@ try {
   const res = await api("songs", "POST", founder, body);
   assert.equal(res.status, 200);
   const song = await res.json();
+  assert.equal((await request("activity", { elapsed: 0 }, singerToken)).status, 204);
+  assert.equal((await request("activity", { elapsed: 30001 }, singerToken)).status, 400);
+  assert.equal((await request("activity", { elapsed: 500, song: song.id }, singerToken)).status, 204);
+  const report = "activity/" + singer.id;
+  assert.equal((await api(report)).status, 403);
+  assert.equal((await api(report, "GET", secondFounder)).status, 404);
+  const activity = await (await api(report, "GET", founder)).json();
+  assert.equal(activity.songs[0].title, "Test");
+  assert.equal(activity.total, activity.songs[0].time);
+  assert.equal((await api(report, "GET", true)).status, 200);
   assert.equal(
     (await api("files/" + song.document, "GET", founder)).status,
     200,

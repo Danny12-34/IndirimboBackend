@@ -5,6 +5,7 @@ import {
 } from "./registration.mjs";
 import { demoAuth } from "./demo-auth.mjs";
 import { preview } from "./preview.mjs";
+import { activityRoutes } from "./activity.mjs";
 import express from "express";
 
 import multer from "multer";
@@ -35,14 +36,17 @@ app.use(
   },
   express.json({ limit: "256kb" }),
 );
+let activityBucket;
 if (demo) demoAuth(app);
 else {
   const secret = process.env.SUPABASE_SECRET_KEY;
-  const admin = secret?.startsWith("sb_secret_")
+  const service = secret?.startsWith("sb_secret_")
     ? createClient(url, secret, {
         auth: { persistSession: false, autoRefreshToken: false },
-      }).auth.admin
+      })
     : null;
+  const admin = service?.auth.admin;
+  activityBucket = service?.storage.from("indirimbo-activity");
   app.post("/api/register", registerSinger(admin));
   app.post("/api/login", async (req, res) => {
     const { email, password, choir } = req.body || {};
@@ -89,6 +93,7 @@ app.use("/api", async (req, res, next) => {
     } = await req.db.auth.getUser(token);
     if (!user) return res.sendStatus(401);
 
+    req.userId = user.id;
     req.member = check(await req.db.rpc("my_choir").maybeSingle());
     req.bucket = req.db.storage.from("indirimbo-songs");
   }
@@ -127,9 +132,10 @@ app.use("/api", async (req, res, next) => {
     }
   }
   req.object = (name) => req.choir.id + "/" + name;
-  if (req.method !== "GET" && !req.admin) return res.sendStatus(403);
+  if (req.method !== "GET" && !req.admin && !(req.method === "POST" && req.path === "/activity")) return res.sendStatus(403);
   next();
 });
+activityRoutes(app, activityBucket, demo);
 function check({ data, error }) {
   if (error) throw error;
   return data;
