@@ -109,7 +109,7 @@ export function demoAuth(app) {
         };
     if (req.member.role === "choir_admin") {
       req.accounts = [...users.values()].filter(
-        (u) => u.choir?.id === user.choir.id && u.role === "singer",
+        (u) => u.choir?.id === user.choir.id && u !== user && !u.global,
       );
     }
     if (user.global) {
@@ -117,13 +117,15 @@ export function demoAuth(app) {
         a.name.localeCompare(b.name),
       );
       req.accounts = [...users.values()].filter((u) => !u.global);
+      req.createChoir = create;
+    }
+    if (req.accounts) {
       req.deleteAccount = (account) => {
         users.delete(account.email);
         for (const [key, owner] of sessions) {
           if (owner === account) sessions.delete(key);
         }
       };
-      req.createChoir = create;
     }
     next();
   });

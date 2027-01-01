@@ -66,7 +66,7 @@ create policy platform_choirs on indirimbo.choirs for all to authenticated
 alter table indirimbo.choirs add column if not exists admin_assigned boolean not null default false;
 alter table indirimbo.memberships drop constraint if exists memberships_role_check;
 alter table indirimbo.memberships add constraint memberships_role_check check(role in ('singer','choir_admin'));
-create unique index if not exists one_choir_admin on indirimbo.memberships(choir_id) where role='choir_admin';
+drop index if exists indirimbo.one_choir_admin;
 
 -- Older memberships have no registration timestamp. Use Auth creation time.
 with first_members as (
@@ -136,7 +136,7 @@ returns table(id uuid,email text,display_name text,active boolean,choir_id uuid,
 language sql stable security definer set search_path='' as $$
  select m.user_id,u.email::text,m.display_name,m.active,m.choir_id,m.role
  from indirimbo.memberships m join auth.users u on u.id=m.user_id
- where (indirimbo.is_platform_admin() or (m.role='singer' and indirimbo.can_manage_choir(m.choir_id::text))) and not exists(select from indirimbo.platform_admin a where a.user_id=m.user_id)
+ where (indirimbo.is_platform_admin() or (m.user_id<>auth.uid() and indirimbo.can_manage_choir(m.choir_id::text))) and not exists(select from indirimbo.platform_admin a where a.user_id=m.user_id)
  order by m.active,u.email
 $$;
 create or replace function indirimbo.edit_singer(account_id uuid,new_name text,new_active boolean,new_choir uuid)
@@ -146,7 +146,7 @@ begin
  update indirimbo.memberships set display_name=trim(new_name),active=new_active,choir_id=new_choir
  where user_id=account_id
  and (role='singer' or choir_id=new_choir)
- and (indirimbo.is_platform_admin() or (role='singer' and choir_id=new_choir))
+ and (indirimbo.is_platform_admin() or (user_id<>auth.uid() and choir_id=new_choir))
  and not exists(select from indirimbo.platform_admin a where a.user_id=account_id);
  return found;
 end $$;
@@ -157,7 +157,7 @@ create or replace function indirimbo.edit_member_role(
  account_id uuid,new_name text,new_active boolean,new_choir uuid,new_role text)
 returns boolean language plpgsql security definer set search_path='' as $$
 begin
- if not indirimbo.is_platform_admin() or new_role is null
+ if not indirimbo.can_manage_choir(new_choir::text) or new_role is null
     or new_role not in ('singer','choir_admin') then return false; end if;
  if not indirimbo.edit_singer(account_id,new_name,new_active,new_choir) then return false; end if;
  if new_role='choir_admin' then

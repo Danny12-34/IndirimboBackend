@@ -198,7 +198,7 @@ app.post("/api/choirs", async (req, res) => {
   res.json({ id });
 });
 app.delete("/api/accounts/:id", async (req, res) => {
-  if (!req.globalAdmin || req.params.id === req.userId)
+  if (!req.admin || req.params.id === req.userId)
     return res.sendStatus(403);
   const accounts = demo ? req.accounts : check(await req.db.rpc("singer_accounts"));
   const account = accounts.find((a) => a.id === req.params.id);
@@ -213,12 +213,9 @@ app.delete("/api/accounts/:id", async (req, res) => {
 });
 app.patch("/api/accounts/:id", async (req, res) => {
   const { display_name, active, choir_id, role } = req.body || {};
-  if (role !== undefined && !req.globalAdmin) return res.sendStatus(403);
+  if (!req.admin || req.params.id === req.userId) return res.sendStatus(403);
   if (role !== undefined && !["singer", "choir_admin"].includes(role))
     return res.sendStatus(400);
-  const conflict = () => res.status(409).send(
-    "This choir already has a Choir Admin. Change their role to Singer first.",
-  );
   if (!req.globalAdmin && choir_id !== req.member.id)
     return res.sendStatus(403);
   const choir = req.choirs.find((c) => c.id === choir_id);
@@ -232,17 +229,14 @@ app.patch("/api/accounts/:id", async (req, res) => {
   if (demo) {
     const account = req.accounts.find((a) => a.id === req.params.id);
     if (!account) return res.sendStatus(404);
-    if (account.role === "choir_admin" && account.choir !== choir)
+    if (account.role === "choir_admin" && account.choir.id !== choir.id)
       return res.sendStatus(400);
-    if (role === "choir_admin" && req.accounts.some(
-      (a) => a !== account && a.choir === choir && a.role === "choir_admin",
-    )) return conflict();
     if (role === "choir_admin") choir.adminAssigned = true;
     Object.assign(account, {
       role: role ?? account.role,
       display_name: display_name.trim(),
       active,
-      choir,
+      choir: req.globalAdmin ? choir : account.choir,
     });
   } else {
     const result = await req.db.rpc(
@@ -255,7 +249,7 @@ app.patch("/api/accounts/:id", async (req, res) => {
         ...(role !== undefined && { new_role: role }),
       },
     );
-    if (result.error?.code === "23505") return conflict();
+    if (result.error?.code === "23505") return res.status(409).send("Apply choir-admin-permissions.sql in Supabase to allow multiple Choir Admins.");
     if (!check(result)) return res.sendStatus(404);
   }
   res.sendStatus(204);
