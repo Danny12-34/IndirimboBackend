@@ -155,7 +155,7 @@ try {
   assert.equal((await api("choirs", "POST", founder)).status, 403);
   assert.equal((await api("songs", "GET", secondFounder)).status, 200);
   assert.equal((await (await api("songs")).json()).pending, true);
-  const edit = (account, active, token = adminToken) =>
+  const edit = (account, active, token = adminToken, role) =>
     api(
       "accounts/" + account.id,
       "PATCH",
@@ -166,6 +166,7 @@ try {
             display_name: "Singer",
             active,
             choir_id: account.choir_id,
+            role,
           }),
         ],
         { type: "application/json" },
@@ -174,6 +175,18 @@ try {
   const singer = first.choir.accounts.find(
     (a) => a.email === "singer@example.com",
   );
+  const leader = first.choir.accounts.find(
+    (a) => a.choir_id === singer.choir_id && a.role === "choir_admin",
+  );
+  assert.equal((await edit(singer, true, founder, "choir_admin")).status, 403);
+  assert.equal((await edit(singer, true, adminToken, "admin")).status, 400);
+  assert.equal((await edit(singer, true, adminToken, "choir_admin")).status, 409);
+  assert.equal((await edit(leader, true, adminToken, "singer")).status, 204);
+  assert.equal((await (await api("songs", "GET", founder)).json()).admin, false);
+  assert.equal((await edit(singer, true, adminToken, "choir_admin")).status, 204);
+  assert.equal((await (await api("songs")).json()).admin, true);
+  assert.equal((await edit(singer, false, adminToken, "singer")).status, 204);
+  assert.equal((await edit(leader, true, adminToken, "choir_admin")).status, 204);
   assert.equal((await edit(singer, true, other)).status, 403);
   assert.equal((await edit(singer, true, secondFounder)).status, 403);
   assert.equal((await edit(singer, true, founder)).status, 204);
@@ -299,6 +312,13 @@ try {
 
   assert.equal((await api("songs/" + song.id, "DELETE", true)).status, 200);
   assert.equal((await api("preview/" + song.document)).status, 404);
+  const path = "accounts/" + singer.id;
+  assert.equal((await api(path, "DELETE", founder)).status, 403);
+  assert.equal((await api(path, "DELETE")).status, 403);
+  assert.equal((await api(path, "DELETE", true)).status, 204);
+  assert.equal((await api("songs")).status, 401);
+  assert.equal((await api(path, "DELETE", true)).status, 404);
+  assert.equal((await (await api("songs", "GET", true)).json()).choir.accounts.length, 3);
   console.log("Demo access and file tests passed");
 } finally {
   server.kill();

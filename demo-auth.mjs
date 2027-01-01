@@ -117,6 +117,12 @@ export function demoAuth(app) {
         a.name.localeCompare(b.name),
       );
       req.accounts = [...users.values()].filter((u) => !u.global);
+      req.deleteAccount = (account) => {
+        users.delete(account.email);
+        for (const [key, owner] of sessions) {
+          if (owner === account) sessions.delete(key);
+        }
+      };
       req.createChoir = create;
     }
     next();

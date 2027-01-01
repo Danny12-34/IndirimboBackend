@@ -153,6 +153,22 @@ end $$;
 revoke execute on function indirimbo.my_choir(),indirimbo.singer_accounts(),indirimbo.edit_singer(uuid,text,boolean,uuid) from public,anon;
 grant execute on function indirimbo.my_choir(),indirimbo.singer_accounts(),indirimbo.edit_singer(uuid,text,boolean,uuid) to authenticated;
 
+create or replace function indirimbo.edit_member_role(
+ account_id uuid,new_name text,new_active boolean,new_choir uuid,new_role text)
+returns boolean language plpgsql security definer set search_path='' as $
+begin
+ if not indirimbo.is_platform_admin() or new_role is null
+    or new_role not in ('singer','choir_admin') then return false; end if;
+ if not indirimbo.edit_singer(account_id,new_name,new_active,new_choir) then return false; end if;
+ if new_role='choir_admin' then
+   update indirimbo.choirs set admin_assigned=true where id=new_choir and not admin_assigned;
+ end if;
+ update indirimbo.memberships set role=new_role where user_id=account_id;
+ return found;
+end $;
+revoke execute on function indirimbo.edit_member_role(uuid,text,boolean,uuid,text) from public,anon;
+grant execute on function indirimbo.edit_member_role(uuid,text,boolean,uuid,text) to authenticated;
+
 alter table indirimbo.songs add column if not exists choir_id uuid not null references indirimbo.choirs(id);
 create index if not exists songs_by_choir on indirimbo.songs(choir_id,created_at desc);
 revoke all on indirimbo.songs from public,anon,authenticated;

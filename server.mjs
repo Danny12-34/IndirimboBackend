@@ -47,6 +47,7 @@ else {
     : null;
   const admin = service?.auth.admin;
   activityBucket = service?.storage.from("indirimbo-activity");
+  app.locals.authAdmin = admin;
   app.post("/api/register", registerSinger(admin));
   app.post("/api/login", async (req, res) => {
     const { email, password, choir } = req.body || {};
@@ -196,8 +197,28 @@ app.post("/api/choirs", async (req, res) => {
     : check(await req.db.from("choirs").insert({ name }).select("id").single());
   res.json({ id });
 });
+app.delete("/api/accounts/:id", async (req, res) => {
+  if (!req.globalAdmin || req.params.id === req.userId)
+    return res.sendStatus(403);
+  const accounts = demo ? req.accounts : check(await req.db.rpc("singer_accounts"));
+  const account = accounts.find((a) => a.id === req.params.id);
+  if (!account) return res.sendStatus(404);
+  if (demo) req.deleteAccount(account);
+  else {
+    const admin = app.locals.authAdmin;
+    if (!admin) return res.status(503).send("Account deletion is not configured.");
+    check(await admin.deleteUser(account.id));
+  }
+  res.sendStatus(204);
+});
 app.patch("/api/accounts/:id", async (req, res) => {
-  const { display_name, active, choir_id } = req.body || {};
+  const { display_name, active, choir_id, role } = req.body || {};
+  if (role !== undefined && !req.globalAdmin) return res.sendStatus(403);
+  if (role !== undefined && !["singer", "choir_admin"].includes(role))
+    return res.sendStatus(400);
+  const conflict = () => res.status(409).send(
+    "This choir already has a Choir Admin. Change their role to Singer first.",
+  );
   if (!req.globalAdmin && choir_id !== req.member.id)
     return res.sendStatus(403);
   const choir = req.choirs.find((c) => c.id === choir_id);
@@ -213,22 +234,30 @@ app.patch("/api/accounts/:id", async (req, res) => {
     if (!account) return res.sendStatus(404);
     if (account.role === "choir_admin" && account.choir !== choir)
       return res.sendStatus(400);
+    if (role === "choir_admin" && req.accounts.some(
+      (a) => a !== account && a.choir === choir && a.role === "choir_admin",
+    )) return conflict();
+    if (role === "choir_admin") choir.adminAssigned = true;
     Object.assign(account, {
+      role: role ?? account.role,
       display_name: display_name.trim(),
       active,
       choir,
     });
-  } else if (
-    !check(
-      await req.db.rpc("edit_singer", {
+  } else {
+    const result = await req.db.rpc(
+      role === undefined ? "edit_singer" : "edit_member_role",
+      {
         account_id: req.params.id,
         new_name: display_name,
         new_active: active,
         new_choir: choir_id,
-      }),
-    )
-  )
-    return res.sendStatus(404);
+        ...(role !== undefined && { new_role: role }),
+      },
+    );
+    if (result.error?.code === "23505") return conflict();
+    if (!check(result)) return res.sendStatus(404);
+  }
   res.sendStatus(204);
 });
 const isDocument = (name) => /^[a-f0-9-]+\.(pdf|docx?)$/.test(name);
