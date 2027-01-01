@@ -155,7 +155,7 @@ grant execute on function indirimbo.my_choir(),indirimbo.singer_accounts(),indir
 
 create or replace function indirimbo.edit_member_role(
  account_id uuid,new_name text,new_active boolean,new_choir uuid,new_role text)
-returns boolean language plpgsql security definer set search_path='' as $
+returns boolean language plpgsql security definer set search_path='' as $$
 begin
  if not indirimbo.is_platform_admin() or new_role is null
     or new_role not in ('singer','choir_admin') then return false; end if;
@@ -165,7 +165,7 @@ begin
  end if;
  update indirimbo.memberships set role=new_role where user_id=account_id;
  return found;
-end $;
+end $$;
 revoke execute on function indirimbo.edit_member_role(uuid,text,boolean,uuid,text) from public,anon;
 grant execute on function indirimbo.edit_member_role(uuid,text,boolean,uuid,text) to authenticated;
 
