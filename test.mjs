@@ -241,6 +241,17 @@ try {
   const activity = await (await api(report, "GET", founder)).json();
   assert.equal(activity.songs[0].title, "Test");
   assert.equal(activity.total, activity.songs[0].time);
+  assert.equal((await api("activity")).status, 403);
+  const summary = { last: activity.last, visit: activity.visit, total: activity.total };
+  assert.deepEqual(await (await api("activity", "GET", founder)).json(), {
+    [singer.id]: summary,
+  });
+  const otherTimes = await (await api("activity", "GET", secondFounder)).json();
+  assert.equal(otherTimes[singer.id], undefined);
+  const allTimes = await (await api("activity", "GET", true)).json();
+  assert.deepEqual(allTimes[singer.id], summary);
+  assert.equal(allTimes[leader.id], undefined);
+  assert.ok(Object.values(allTimes).includes(null));
   assert.equal((await api(report, "GET", true)).status, 200);
   assert.equal(
     (await api("files/" + song.document, "GET", founder)).status,

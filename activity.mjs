@@ -63,6 +63,31 @@ export function activityRoutes(app, bucket, demo) {
     res.sendStatus(204);
   });
 
+  app.get("/api/activity", async (req, res) => {
+    if (!req.admin) return res.sendStatus(403);
+    if (!demo && !bucket) return res.sendStatus(503);
+    const accounts = demo
+      ? req.accounts
+      : (await req.db.rpc("singer_accounts").throwOnError()).data;
+    const singers = accounts.filter((a) => a.role === "singer");
+    const times = {};
+    // Bound concurrent storage reads and keep individual song details off the directory.
+    for (let i = 0; i < singers.length; i += 6) {
+      await Promise.all(singers.slice(i, i + 6).map(async (person) => {
+        const choir = demo ? person.choir.id : person.choir_id;
+        try {
+          const record = await read(bucket, choir + "/" + person.id + ".json");
+          times[person.id] = record
+            ? { last: record.last, visit: record.visit, total: record.total }
+            : null;
+        } catch {
+          times[person.id] = { unavailable: true };
+        }
+      }));
+    }
+    res.json(times);
+  });
+
   app.get("/api/activity/:id", async (req, res) => {
     if (!req.admin) return res.sendStatus(403);
     if (!demo && !bucket) return res.sendStatus(503);
